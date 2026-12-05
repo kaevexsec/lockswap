@@ -1,0 +1,201 @@
+// Copyright (c) 2026 Kaevex (https://github.com/kaevexsec). MIT License, see LICENSE.
+
+package lockswap
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSelfTestPasses(t *testing.T) {
+	for _, r := range SelfTest() {
+		if !r.OK {
+			t.Errorf("self test step %q failed: %s", r.Name, r.Detail)
+		}
+	}
+}
+
+func TestPolicyPresets(t *testing.T) {
+	for _, n := range PolicyPresets() {
+		if p, err := PolicyPreset(n); err != nil || p == nil {
+			t.Fatalf("preset %s: %v", n, err)
+		}
+		if PresetDescription(n) == "" {
+			t.Fatalf("preset %s has no description", n)
+		}
+	}
+	if _, err := PolicyPreset("nope"); err == nil {
+		t.Fatal("unknown preset accepted")
+	}
+}
+
+func TestFingerprintAndArt(t *testing.T) {
+	k, err := GenerateKey(TypeHybrid, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.Fingerprint() != k.PublicOnly().Fingerprint() {
+		t.Fatal("fingerprint depends on the private part")
+	}
+	art := k.RandomArt()
+	if !strings.Contains(art, "E") || strings.Count(art, "\n") != 10 {
+		t.Fatalf("unexpected randomart:\n%s", art)
+	}
+	k2, _ := GenerateKey(TypeHybrid, 0)
+	if k.Fingerprint() == k2.Fingerprint() {
+		t.Fatal("two keys share a fingerprint")
+	}
+}
+
+func TestAES192Registered(t *testing.T) {
+	k, err := GenerateKey(TypeHybrid, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := bytes.Repeat([]byte("kaevex"), 50000)
+	e := &Engine{Target: &Target{Pubs: []*KeyFile{k.PublicOnly()}}, DataAlg: DataAES192}
+	var enc, dec bytes.Buffer
+	if err := e.Encrypt(&enc, bytes.NewReader(plain)); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Engine{Old: &Unlocker{Keys: []*KeyFile{k}}}).Decrypt(&dec, &enc); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(dec.Bytes(), plain) {
+		t.Fatal("aes-192-gcm round trip differs")
+	}
+}
+
+func TestTreeEncryptDecrypt(t *testing.T) {
+	k, err := GenerateKey(TypeHybrid, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, enc, dec := t.TempDir(), t.TempDir(), t.TempDir()
+	files := map[string]string{"a.txt": "alpha", "sub/b.txt": strings.Repeat("beta", 40000)}
+	for rel, body := range files {
+		p := filepath.Join(src, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := &Engine{Target: &Target{Pubs: []*KeyFile{k.PublicOnly()}}, Verify: &Unlocker{Keys: []*KeyFile{k}}}
+	rs, err := e.EncryptTree(src, enc, false)
+	if err != nil || len(rs) != 2 {
+		t.Fatalf("encrypt tree: %v %v", rs, err)
+	}
+	for _, r := range rs {
+		if r.Status != "encrypted" {
+			t.Fatalf("%s: %s %s", r.Path, r.Status, r.Detail)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(enc, "sub", "b.txt"+TreeExt)); err != nil {
+		t.Fatal(err)
+	}
+	// running again on the encrypted tree must skip everything
+	rs, _ = e.EncryptTree(enc, t.TempDir(), false)
+	for _, r := range rs {
+		if r.Status != "skipped-already-locked" {
+			t.Fatalf("expected skip, got %s", r.Status)
+		}
+	}
+	d := &Engine{Old: &Unlocker{Keys: []*KeyFile{k}}}
+	if rs, err = d.DecryptTree(enc, dec, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rs {
+		if r.Status != "decrypted" {
+			t.Fatalf("%s: %s %s", r.Path, r.Status, r.Detail)
+		}
+	}
+	for rel, body := range files {
+		got, err := os.ReadFile(filepath.Join(dec, rel))
+		if err != nil || string(got) != body {
+			t.Fatalf("%s differs after round trip (%v)", rel, err)
+		}
+	}
+}
+
+func TestManifest(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "x"), []byte("1"), 0o644)
+	os.WriteFile(filepath.Join(dir, "y"), []byte("2"), 0o644)
+	m, err := BuildManifest(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mp := filepath.Join(t.TempDir(), "m.json")
+	if err := m.Save(mp); err != nil {
+		t.Fatal(err)
+	}
+	m, err = LoadManifest(mp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := m.Verify(dir, nil); len(d) != 0 {
+		t.Fatalf("unexpected diff %v", d)
+	}
+	os.WriteFile(filepath.Join(dir, "x"), []byte("changed"), 0o644)
+	os.Remove(filepath.Join(dir, "y"))
+	os.WriteFile(filepath.Join(dir, "z"), []byte("new"), 0o644)
+	d, _ := m.Verify(dir, nil)
+	got := map[string]string{}
+	for _, x := range d {
+		got[x.Path] = x.Change
+	}
+	if got["x"] != "modified" || got["y"] != "removed" || got["z"] != "added" || len(got) != 3 {
+		t.Fatalf("diff = %v", got)
+	}
+}
+
+func TestWatchReportsAndStops(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "plain.txt"), []byte("not encrypted"), 0o644)
+	pol, _ := PolicyPreset("find-plaintext")
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	var events []WatchEvent
+	if err := Watch(ctx, dir, pol, nil, 50*time.Millisecond, func(ev WatchEvent) { events = append(events, ev) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) < 2 || len(events[0].New) != 1 || len(events[1].New) != 0 || events[1].Total != 1 {
+		t.Fatalf("unexpected events: %+v", events)
+	}
+}
+
+func TestHTMLReport(t *testing.T) {
+	dir := t.TempDir()
+	k, _ := GenerateKey(TypeRSA, 2048)
+	e := &Engine{Target: &Target{Pubs: []*KeyFile{k.PublicOnly()}}}
+	var b bytes.Buffer
+	if err := e.Encrypt(&b, strings.NewReader("<script>alert(1)</script>")); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "a&b.lsw"), b.Bytes(), 0o600)
+	rp, err := BuildReport(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := rp.Write(&out, "html"); err != nil {
+		t.Fatal(err)
+	}
+	s := out.String()
+	if strings.Contains(s, "a&b.lsw") || !strings.Contains(s, "a&amp;b.lsw") {
+		t.Fatal("file name was not escaped")
+	}
+	if !strings.Contains(s, "Kaevex") || !strings.Contains(s, "quantum-vulnerable-lock") {
+		t.Fatal("report is missing branding or findings")
+	}
+	if ReadinessGrade(100) != "A+" || ReadinessGrade(0) != "F" {
+		t.Fatal("grades")
+	}
+}

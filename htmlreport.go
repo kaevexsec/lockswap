@@ -1,0 +1,116 @@
+// Copyright (c) 2026 Kaevex (https://github.com/kaevexsec). MIT License, see LICENSE.
+
+package lockswap
+
+import (
+	"fmt"
+	"html"
+	"io"
+	"strings"
+)
+
+// ReadinessGrade turns the quantum-ready percentage into a letter.
+func ReadinessGrade(pct float64) string {
+	switch {
+	case pct >= 100:
+		return "A+"
+	case pct >= 90:
+		return "A"
+	case pct >= 75:
+		return "B"
+	case pct >= 50:
+		return "C"
+	case pct >= 25:
+		return "D"
+	}
+	return "F"
+}
+
+const htmlHead = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lockswap readiness report</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#14171c;--mut:#5b6572;--line:#e3e6ea;--ac:#0b7a5b;--bad:#c2410c;--bar:#dfe4ea}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1014;--card:#161b21;--fg:#e8ecf1;--mut:#9aa6b4;--line:#262d36;--ac:#34d399;--bad:#fb923c;--bar:#26303b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:24px 16px 48px}
+header{margin-bottom:20px}.brand{font-size:22px;font-weight:700}.brand span{color:var(--mut);font-weight:500;font-size:14px;margin-left:8px}
+.sub{color:var(--mut);margin-top:4px;word-break:break-all}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card .k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.06em}.card .v{font-size:30px;font-weight:700;margin-top:4px}
+.ok{color:var(--ac)}.warn{color:var(--bad)}
+h2{font-size:16px;margin:26px 0 10px}
+.row{display:grid;grid-template-columns:minmax(120px,240px) 1fr 60px;gap:10px;align-items:center;margin:6px 0}
+.bar{height:10px;background:var(--bar);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac)}
+.row .n{text-align:right;color:var(--mut)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top;word-break:break-all}
+th{color:var(--mut);font-weight:600;background:var(--card)}tr:last-child td{border-bottom:0}
+.scroll{overflow-x:auto}footer{margin-top:34px;color:var(--mut);font-size:12px}a{color:var(--ac)}
+</style></head><body><div class="wrap">
+`
+
+func (rp *Report) htmlBars(w io.Writer, title string, m map[string]int) {
+	if len(m) == 0 {
+		return
+	}
+	total := 0
+	for _, v := range m {
+		total += v
+	}
+	fmt.Fprintf(w, "<h2>%s</h2><div class=\"card\">\n", html.EscapeString(title))
+	for _, k := range sortedKeys(m) {
+		pct := 0.0
+		if total > 0 {
+			pct = float64(m[k]) * 100 / float64(total)
+		}
+		fmt.Fprintf(w, "<div class=\"row\"><div>%s</div><div class=\"bar\"><i style=\"width:%.1f%%\"></i></div><div class=\"n\">%d</div></div>\n",
+			html.EscapeString(k), pct, m[k])
+	}
+	io.WriteString(w, "</div>\n")
+}
+
+// writeHTML renders a single self-contained HTML page (no scripts, no external requests).
+func (rp *Report) writeHTML(w io.Writer) error {
+	esc := html.EscapeString
+	needs := rp.Files - rp.QuantumSafe
+	cls := "ok"
+	if needs > 0 {
+		cls = "warn"
+	}
+	io.WriteString(w, htmlHead)
+	fmt.Fprintf(w, "<header><div class=\"brand\">%s<span>lockswap %s</span></div><div class=\"sub\">Post-quantum readiness report for <code>%s</code></div></header>\n",
+		esc(Vendor), esc(rp.Version), esc(rp.Root))
+	fmt.Fprintf(w, "<div class=\"grid\">"+
+		"<div class=\"card\"><div class=\"k\">Grade</div><div class=\"v %s\">%s</div></div>"+
+		"<div class=\"card\"><div class=\"k\">Quantum-ready</div><div class=\"v\">%.1f%%</div></div>"+
+		"<div class=\"card\"><div class=\"k\">Files</div><div class=\"v\">%d</div></div>"+
+		"<div class=\"card\"><div class=\"k\">Need attention</div><div class=\"v %s\">%d</div></div></div>\n",
+		cls, esc(ReadinessGrade(rp.ReadyPct)), rp.ReadyPct, rp.Files, cls, needs)
+	rp.htmlBars(w, "By status", rp.ByStatus)
+	rp.htmlBars(w, "By lock", rp.ByLock)
+	rp.htmlBars(w, "By data cipher", rp.ByDataAlg)
+	io.WriteString(w, "<h2>Needs attention</h2>\n")
+	n := 0
+	var sb strings.Builder
+	for _, it := range rp.Items {
+		if it.Status == "pq-safe" {
+			continue
+		}
+		n++
+		fmt.Fprintf(&sb, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n",
+			esc(it.Path), esc(it.Status), esc(strings.Join(it.Locks, " + ")), esc(it.Cipher))
+	}
+	if n == 0 {
+		io.WriteString(w, "<div class=\"card ok\">Nothing. Every file uses a quantum-safe lock.</div>\n")
+	} else {
+		io.WriteString(w, "<div class=\"scroll\"><table><tr><th>File</th><th>Status</th><th>Locks</th><th>Data cipher</th></tr>\n")
+		io.WriteString(w, sb.String())
+		io.WriteString(w, "</table></div>\n")
+	}
+	_, err := fmt.Fprintf(w, "<footer>%s &middot; generated by lockswap %s &middot; <a href=\"%s\">%s</a></footer>\n</div></body></html>\n",
+		esc(Copyright()), esc(rp.Version), esc(RepoURL), esc(RepoURL))
+	return err
+}
