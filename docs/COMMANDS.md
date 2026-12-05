@@ -1,0 +1,47 @@
+# Command reference
+
+Copyright (c) 2026 Kaevex. Run `lockswap help` for the live list. Exit codes: 0 ok, 1 failure, 2 usage, 3 audit violations or manifest changes.
+
+## Keys
+| Command | Purpose |
+|---|---|
+| `keygen --type TYPE --out NAME [--bits N] [--protect]` | New key pair. `NAME.key.json` is secret. |
+| `key info\|fingerprint\|protect\|unprotect --key FILE` | Inspect, fingerprint (with randomart) or passphrase-protect a key. |
+| `key import --pem FILE --out NAME` | Import an RSA PEM key or certificate. |
+| `key split\|combine` | Shamir escrow, any K of N shares restore a key. |
+
+## Files and trees
+| Command | Purpose |
+|---|---|
+| `encrypt --in F\|DIR --out F\|DIR --to PUB [--verify-key PRIV]` | Lock a file, or a whole directory (`NAME.lsw`). |
+| `decrypt --in F\|DIR --out F\|DIR --key PRIV` | Open it. Output appears only after every chunk authenticates. |
+| `inspect --in F [--json]` | Show locks, cipher and quantum safety. |
+| `verify --in F\|DIR --key PRIV` | Decrypt everything, write nothing. |
+| `lock add\|remove` | Change one lock, data blocks stay byte-identical. |
+
+## Fleet
+| Command | Purpose |
+|---|---|
+| `scan`, `report [--format json\|csv\|md\|html\|sarif]` | Inventory and readiness. |
+| `audit --policy FILE\|--preset NAME\|--plan FILE --src DIR` | Check against a policy. |
+| `migrate`, `convert`, `run --phase ...`, `plan ...` | Old lock to new lock, direct or staged and resumable. |
+
+## Kaevex toolkit
+| Command | Purpose |
+|---|---|
+| `policy list\|show\|init --preset NAME [--out FILE]` | Built-in policies. |
+| `manifest create --src DIR --out FILE` / `verify --src DIR --file FILE` | Tamper-evidence snapshot. Keep the file outside DIR or let lockswap exclude it. |
+| `watch --src DIR (--policy FILE\|--preset NAME) [--interval 30s]` | Audit in a loop, JSON lines of changes. Ctrl-C stops it. |
+| `selftest [--json]` | End-to-end self check. |
+| `doctor [--src DIR] [--json]` | Key hygiene, permissions, environment, readiness. |
+| `bench [--size MB]` | Throughput of ciphers and locks. |
+| `completion bash\|zsh\|fish\|powershell` | Shell completion. |
+| `about` | Version, copyright, license. |
+
+## Presets
+| Name | Enforces |
+|---|---|
+| `pqc-strict` | Quantum-safe locks only, no RSA, 256-bit data keys, no plaintext files. |
+| `pqc-transition` | RSA, hybrid and passphrase locks allowed, 256-bit data keys. |
+| `escrow` | Quantum-safe only, at least 2 locks per file, 256-bit data keys. |
+| `find-plaintext` | Reports files that are not lockswap files. |

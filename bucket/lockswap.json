@@ -1,0 +1,38 @@
+{
+    "version": "3.0.0",
+    "description": "Change the lock on encrypted data without losing the data (RSA/OpenSSL to hybrid post-quantum)",
+    "homepage": "https://github.com/kaevexsec/lockswap",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/kaevexsec/lockswap/releases/download/v3.0.0/lockswap_v3.0.0_windows_amd64.zip",
+            "hash": "REPLACE_AFTER_FIRST_RELEASE",
+            "extract_dir": "lockswap_v3.0.0_windows_amd64"
+        },
+        "arm64": {
+            "url": "https://github.com/kaevexsec/lockswap/releases/download/v3.0.0/lockswap_v3.0.0_windows_arm64.zip",
+            "hash": "REPLACE_AFTER_FIRST_RELEASE",
+            "extract_dir": "lockswap_v3.0.0_windows_arm64"
+        }
+    },
+    "bin": "lockswap.exe",
+    "checkver": {
+        "github": "https://github.com/kaevexsec/lockswap"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/kaevexsec/lockswap/releases/download/v$version/lockswap_v$version_windows_amd64.zip",
+                "extract_dir": "lockswap_v$version_windows_amd64"
+            },
+            "arm64": {
+                "url": "https://github.com/kaevexsec/lockswap/releases/download/v$version/lockswap_v$version_windows_arm64.zip",
+                "extract_dir": "lockswap_v$version_windows_arm64"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS",
+            "regex": "$sha256\\s+$basename"
+        }
+    }
+}
