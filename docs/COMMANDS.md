@@ -18,6 +18,10 @@ Copyright (c) 2026 Kaevex. Run `lockswap help` for the live list. Exit codes: 0 
 | `inspect --in F [--json]` | Show locks, cipher and quantum safety. |
 | `verify --in F\|DIR --key PRIV` | Decrypt everything, write nothing. |
 | `lock add\|remove` | Change one lock, data blocks stay byte-identical. |
+| `migrate ... --data-alg ALG` | Change the data cipher itself (full re-encrypt, verified, atomic). Works with the same lock too. |
+| `layer add --src F\|DIR --to PUB --verify-key PRIV [--data-alg ALG]` | Wrap already-locked files in an extra outer layer: new data key, new cipher, new recipients. |
+| `layer remove --src F\|DIR --key OUTERPRIV` | Peel the outer layer off. Refuses if it is the only layer (use `decrypt`). |
+| `layer info --src F\|DIR [--key PRIV ...]` | List the layers, opening as many as the keys allow. |
 
 ## Fleet
 | Command | Purpose |

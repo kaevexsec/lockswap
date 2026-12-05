@@ -22,7 +22,7 @@ type SelfTestResult struct {
 
 // SelfTest runs an end-to-end check of the crypto and the migration machinery in a
 // temporary directory: key generation, round trip, tamper and truncation detection,
-// wrong-key refusal, policy audit, migration RSA -> hybrid, lock add/remove,
+// wrong-key refusal, policy audit, migration RSA -> hybrid, lock add/remove, outer layers,
 // protected keys, Shamir escrow and the integrity manifest. It touches nothing else.
 func SelfTest() []SelfTestResult {
 	var out []SelfTestResult
@@ -194,6 +194,38 @@ func SelfTest() []SelfTestResult {
 		}
 		if info, err = InspectFile(path()); err != nil || len(info.Locks) != 1 {
 			return errors.New("expected one lock after remove")
+		}
+		return nil
+	})
+	step("add an outer layer (AES-192) and remove it again", func() error {
+		if dir == "" {
+			return skip
+		}
+		outer := &Engine{Target: &Target{Pubs: []*KeyFile{oldK.PublicOnly()}}, DataAlg: DataAES192, Verify: oldU()}
+		if r := outer.AddLayer(path(), false); r.Status != "layer-added" {
+			return fmt.Errorf("add layer: %s %s", r.Status, r.Detail)
+		}
+		both := &Engine{Old: &Unlocker{Keys: []*KeyFile{oldK, newK}}}
+		rep, err := both.LayerInfo(path())
+		if err != nil {
+			return err
+		}
+		if len(rep.Layers) != 2 || rep.Layers[0].DataCipher != DataAES192 {
+			return errors.New("expected two layers with an AES-192 outer layer")
+		}
+		if r := (&Engine{Old: oldU()}).RemoveLayer(path(), false); r.Status != "layer-removed" {
+			return fmt.Errorf("remove layer: %s %s", r.Status, r.Detail)
+		}
+		b, err := os.ReadFile(path())
+		if err != nil {
+			return err
+		}
+		var db bytes.Buffer
+		if err := (&Engine{Old: newU()}).Decrypt(&db, bytes.NewReader(b)); err != nil {
+			return err
+		}
+		if !bytes.Equal(db.Bytes(), plain) {
+			return errors.New("data changed while adding and removing a layer")
 		}
 		return nil
 	})

@@ -71,6 +71,7 @@ Versioning follows [semver](https://semver.org/). See [CHANGELOG.md](docs/CHANGE
 
 New in v3.0 (Kaevex Edition):
 
+- **Layers**: `layer add` wraps locked files in another outer layer (new key, new cipher, new recipients), `layer remove` peels it off, `layer info` lists them. `migrate --data-alg` swaps the cipher itself. Move a file between protection levels without losing the data.
 - **Whole directories**: `encrypt --in DIR --out DIR` and `decrypt --in DIR --out DIR` lock or open a tree (`NAME.lsw`), with optional `--verify-key`.
 - **Built-in policies**: `--preset pqc-strict|pqc-transition|escrow|find-plaintext` for `audit`, plus `policy list|show|init`.
 - **Integrity manifests**: `manifest create|verify` is a SHA-256 snapshot of a tree, so silent changes are caught (exit 3).

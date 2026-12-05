@@ -10,4 +10,5 @@ Copyright (c) 2026 Kaevex. Always rehearse on a copy of the data first.
 6. **Stage**: `lockswap run --phase stage ... --dual` (old and new keys both work while readers move).
 7. **Cut over**, test your readers, then **purge** with `--confirm-purge`. Rollback is possible until purge.
 8. **Prove it**: `lockswap audit --preset pqc-strict --src /data` exits 0, then `report --format html --out after.html` shows grade A+.
-9. **Keep it that way**: `lockswap watch --src /data --preset pqc-strict --interval 5m`.
+9. **Move between protection levels**: if a key or algorithm is in doubt, `lockswap layer add --src /data --to extra.pub.json --verify-key extra.key.json --data-alg aes-192-gcm` adds an independent outer layer. When the doubt is gone, `layer remove --key extra.key.json`. To change the cipher itself: `migrate --src /data --in-place --key cur.key.json --to cur.pub.json --data-alg aes-128-gcm --verify-key cur.key.json`.
+10. **Keep it that way**: `lockswap watch --src /data --preset pqc-strict --interval 5m`.

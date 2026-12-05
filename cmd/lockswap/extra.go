@@ -18,7 +18,7 @@ import (
 )
 
 var allCommands = []string{"keygen", "key", "encrypt", "decrypt", "inspect", "verify", "lock", "scan", "report", "audit",
-	"migrate", "convert", "run", "plan", "policy", "manifest", "watch", "selftest", "doctor", "bench", "completion",
+	"migrate", "convert", "run", "plan", "layer", "policy", "manifest", "watch", "selftest", "doctor", "bench", "completion",
 	"about", "list", "version", "help"}
 
 var allFlags = []string{"--in", "--out", "--to", "--key", "--old-key", "--verify-key", "--src", "--stage", "--state",
@@ -31,6 +31,8 @@ var allFlags = []string{"--in", "--out", "--to", "--key", "--old-key", "--verify
 // It returns false if cmd is not one of them.
 func runExtra(cmd, sub string, o *opts) bool {
 	switch cmd {
+	case "layer":
+		runLayer(sub, o)
 	case "policy":
 		runPolicy(sub, o)
 	case "manifest":
@@ -308,6 +310,7 @@ func runCompletion(shell string) {
     key)        [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "info fingerprint protect unprotect import split combine" -- "$cur") ); return; } ;;
     lock)       [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "add remove" -- "$cur") ); return; } ;;
     plan)       [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "init validate show status run" -- "$cur") ); return; } ;;
+    layer)      [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "add remove info" -- "$cur") ); return; } ;;
     policy)     [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "list show init" -- "$cur") ); return; } ;;
     manifest)   [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "create verify" -- "$cur") ); return; } ;;
     completion) [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "bash zsh fish powershell" -- "$cur") ); return; } ;;
@@ -348,4 +351,76 @@ complete -o default -F _lockswap lockswap
 	default:
 		usageErr("completion needs bash, zsh, fish or powershell")
 	}
+}
+
+func runLayer(sub string, o *opts) {
+	sec := secrets()
+	if o.src == "" {
+		usageErr("layer %s needs --src FILE|DIR", sub)
+	}
+	e := &ls.Engine{Filter: o.filter(), OnResult: o.onResult(), DataAlg: o.dataAlg}
+	st, err := os.Stat(o.src)
+	if err != nil {
+		die("%v", err)
+	}
+	var rs []ls.Result
+	switch sub {
+	case "add":
+		if len(o.to) == 0 && sec.New == "" {
+			usageErr("layer add needs --to NEWPUB (or LOCKSWAP_NEW_PASSPHRASE)")
+		}
+		if len(o.verifyKeys) == 0 && sec.New == "" {
+			usageErr("layer add needs --verify-key NEWPRIV: the new layer is opened again and compared before it replaces the file")
+		}
+		e.Target = &ls.Target{Pubs: loadKeys(o.to), Pass: sec.New}
+		e.Verify = &ls.Unlocker{Keys: loadKeys(o.verifyKeys), Pass: sec.New}
+		if st.IsDir() {
+			rs, err = e.AddLayerTree(o.src, o.dry)
+		} else {
+			rs = []ls.Result{e.AddLayer(o.src, o.dry)}
+		}
+	case "remove":
+		if len(o.keys) == 0 && sec.Old == "" {
+			usageErr("layer remove needs --key OUTERPRIV (or LOCKSWAP_PASSPHRASE)")
+		}
+		e.Old = &ls.Unlocker{Keys: loadKeys(o.keys), Pass: sec.Old}
+		if st.IsDir() {
+			rs, err = e.RemoveLayerTree(o.src, o.dry)
+		} else {
+			rs = []ls.Result{e.RemoveLayer(o.src, o.dry)}
+		}
+	case "info":
+		if len(o.keys) > 0 || sec.Old != "" {
+			e.Old = &ls.Unlocker{Keys: loadKeys(o.keys), Pass: sec.Old}
+		}
+		out := map[string]*ls.LayerReport{}
+		paths := []string{o.src}
+		if st.IsDir() {
+			found, serr := e.Scan(o.src)
+			if serr != nil {
+				die("%v", serr)
+			}
+			paths = nil
+			for _, r := range found {
+				paths = append(paths, r.Path)
+			}
+		}
+		for _, p := range paths {
+			rep, rerr := e.LayerInfo(p)
+			if rerr != nil {
+				die("%s: %v", p, rerr)
+			}
+			out[p] = rep
+		}
+		printJSON(out)
+		return
+	default:
+		usageErr("layer needs add, remove or info")
+	}
+	if err != nil {
+		die("%v", err)
+	}
+	printJSON(rs)
+	summarize(rs)
+	exitOnFailed(rs)
 }

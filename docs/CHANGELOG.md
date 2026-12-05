@@ -9,6 +9,7 @@ package, the CLI commands and flags, and the on-disk file format.
 ## 3.0.0 - Kaevex Edition
 
 Added
+- Layered encryption: `layer add|remove|info` (`AddLayer`, `RemoveLayer`, `LayerInfo`). The outer layer is verified against the old file before it replaces it.
 - Directory mode for `encrypt` and `decrypt` (`EncryptTree`, `DecryptTree`), `.lsw` suffix, skips files that are already locked.
 - Policy presets (`pqc-strict`, `pqc-transition`, `escrow`, `find-plaintext`), `policy` command, `audit --preset`.
 - Integrity manifests (`manifest create|verify`, `BuildManifest`, `Manifest.Verify`).

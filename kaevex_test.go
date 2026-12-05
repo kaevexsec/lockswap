@@ -199,3 +199,49 @@ func TestHTMLReport(t *testing.T) {
 		t.Fatal("grades")
 	}
 }
+
+func TestLayers(t *testing.T) {
+	a, _ := GenerateKey(TypeHybrid, 0)
+	b, _ := GenerateKey(TypeHybrid, 0)
+	p := filepath.Join(t.TempDir(), "f.lsw")
+	plain := bytes.Repeat([]byte("layer"), 30000)
+	var buf bytes.Buffer
+	if err := (&Engine{Target: &Target{Pubs: []*KeyFile{a.PublicOnly()}}}).Encrypt(&buf, bytes.NewReader(plain)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	onlyA := &Engine{Old: &Unlocker{Keys: []*KeyFile{a}}}
+	if r := (&Engine{Target: &Target{Pubs: []*KeyFile{b.PublicOnly()}}}).AddLayer(p, false); r.Status != "refused" {
+		t.Fatalf("AddLayer without Verify must be refused, got %s", r.Status)
+	}
+	add := &Engine{Target: &Target{Pubs: []*KeyFile{b.PublicOnly()}}, DataAlg: DataAES128, Verify: &Unlocker{Keys: []*KeyFile{b}}}
+	if r := add.AddLayer(p, false); r.Status != "layer-added" {
+		t.Fatalf("add layer: %s %s", r.Status, r.Detail)
+	}
+	if _, err := onlyA.VerifyFile(p); err == nil {
+		t.Fatal("the inner key alone opened the outer layer")
+	}
+	rep, err := (&Engine{Old: &Unlocker{Keys: []*KeyFile{a, b}}}).LayerInfo(p)
+	if err != nil || len(rep.Layers) != 2 || rep.Layers[0].DataCipher != DataAES128 || rep.Opened != 2 {
+		t.Fatalf("layer info: %+v %v", rep, err)
+	}
+	if r := onlyA.RemoveLayer(p, false); r.Status != "failed-unlock" {
+		t.Fatalf("wrong key must not remove a layer, got %s", r.Status)
+	}
+	if r := (&Engine{Old: &Unlocker{Keys: []*KeyFile{b}}}).RemoveLayer(p, false); r.Status != "layer-removed" {
+		t.Fatalf("remove layer: %s %s", r.Status, r.Detail)
+	}
+	if r := onlyA.RemoveLayer(p, false); r.Status != "refused" {
+		t.Fatalf("removing the only layer must be refused, got %s", r.Status)
+	}
+	var dec bytes.Buffer
+	in, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := onlyA.Decrypt(&dec, bytes.NewReader(in)); err != nil || !bytes.Equal(dec.Bytes(), plain) {
+		t.Fatalf("file damaged by the layer round trip: %v", err)
+	}
+}

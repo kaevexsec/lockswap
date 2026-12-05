@@ -56,6 +56,10 @@ FLEET
            run --file F --phase stage|cutover|purge|rollback|status|audit [--confirm-purge]
 KAEVEX TOOLKIT
   encrypt/decrypt also accept a DIRECTORY for --in: every file becomes NAME.lsw under --out (add --verify-key to double-check)
+  layer    add --src F|DIR --to NEWPUB --verify-key NEWPRIV [--data-alg ALG]   wrap locked files in an extra outer layer (new key, new cipher)
+  layer    remove --src F|DIR --key OUTERPRIV                  peel the outer layer off again (refuses if it is the only layer)
+  layer    info --src F|DIR [--key PRIV ...]                   list the layers, opening as many as the keys allow
+  migrate  ... --data-alg ALG                                  (existing) swap the data cipher itself, full re-encrypt
   key fingerprint --key FILE                                fingerprint and randomart of a key, to compare out of band
   policy   list | show --preset NAME | init --preset NAME --out FILE    built-in policies (pqc-strict, pqc-transition, escrow, find-plaintext)
   audit    --preset NAME --src DIR                          audit with a built-in policy, no policy file needed
@@ -211,7 +215,7 @@ func main() {
 	}
 	// two-word commands: key X, lock X, plan X
 	sub := ""
-	if (cmd == "key" || cmd == "lock" || cmd == "plan" || cmd == "policy" || cmd == "manifest" || cmd == "completion") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	if (cmd == "key" || cmd == "lock" || cmd == "plan" || cmd == "policy" || cmd == "manifest" || cmd == "completion" || cmd == "layer") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub, args = args[0], args[1:]
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)

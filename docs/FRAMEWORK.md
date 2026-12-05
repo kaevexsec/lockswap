@@ -95,6 +95,12 @@ until `purge`.
     results, err := e.EncryptTree("docs", "docs.locked", false)   // writes docs.locked/NAME.lsw
     results, err = (&ls.Engine{Old: &ls.Unlocker{Keys: privs}}).DecryptTree("docs.locked", "docs.out", false)
 
+    // layers: wrap in an outer layer (new key, new cipher), look inside, peel it off
+    outer := &ls.Engine{Target: &ls.Target{Pubs: pubs}, DataAlg: ls.DataAES192, Verify: &ls.Unlocker{Keys: privs}}
+    res := outer.AddLayer("secret.lsw", false)            // Status "layer-added"
+    rep, _ := (&ls.Engine{Old: &ls.Unlocker{Keys: all}}).LayerInfo("secret.lsw")
+    res = (&ls.Engine{Old: &ls.Unlocker{Keys: privs}}).RemoveLayer("secret.lsw", false)
+
     // presets and watching
     pol, _ := ls.PolicyPreset("pqc-strict")
     ls.Watch(ctx, "/data", pol, nil, 5*time.Minute, func(ev ls.WatchEvent) { /* ev.New, ev.Resolved */ })
