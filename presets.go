@@ -31,7 +31,7 @@ func PolicyPreset(name string) (*Policy, error) {
 		return &Policy{RequireQuantumSafe: true, MinDataKeyBits: 256, MinLocks: 1,
 			ForbidLocks: []string{TypeRSA}, ForbidPlaintext: true}, nil
 	case "pqc-transition":
-		return &Policy{AllowLocks: []string{TypeRSA, TypeHybrid, TypePass}, MinDataKeyBits: 256, MinLocks: 1}, nil
+		return &Policy{AllowLocks: []string{TypeRSA, TypeHybrid, TypeHybrid1024, TypeP384Hybrid, TypePass}, MinDataKeyBits: 256, MinLocks: 1}, nil
 	case "escrow":
 		return &Policy{RequireQuantumSafe: true, MinDataKeyBits: 256, MinLocks: 2}, nil
 	case "find-plaintext":

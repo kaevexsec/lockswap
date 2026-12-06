@@ -66,3 +66,30 @@ func TestTreeAndManifestCLI(t *testing.T) {
 		t.Fatal("html report missing")
 	}
 }
+
+func TestSuiteCLI(t *testing.T) {
+	e := &env{t: t, dir: t.TempDir()}
+	if o := e.ok("suite", "list"); !strings.Contains(o, "paranoid") || !strings.Contains(o, "p384-mlkem1024") {
+		t.Fatal("suite list:", o)
+	}
+	e.ok("suite", "validate", "--suite", "layered")
+	e.ok("suite", "keygen", "--suite", "layered", "--prefix", "k")
+	if _, _, c := e.run("suite", "keygen", "--suite", "layered", "--prefix", "k"); c == 0 {
+		t.Fatal("keygen must not overwrite keys")
+	}
+	if err := os.MkdirAll(filepath.Join(e.dir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, "src", "a.txt"), []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.ok("suite", "lock", "--suite", "layered", "--prefix", "k", "--in", "src", "--out", "locked")
+	if o := e.ok("layer", "info", "--src", "locked", "--key", "k.L1-1.key.json", "--key", "k.L2-1.key.json"); !strings.Contains(o, "aes-192-gcm") || !strings.Contains(o, "p384-mlkem1024") {
+		t.Fatal("layer info:", o)
+	}
+	e.ok("layer", "remove", "--src", "locked", "--key", "k.L2-1.key.json")
+	e.ok("decrypt", "--in", "locked", "--out", "plain", "--key", "k.L1-1.key.json")
+	if b, err := os.ReadFile(filepath.Join(e.dir, "plain", "a.txt")); err != nil || string(b) != "secret" {
+		t.Fatalf("round trip failed: %q %v", b, err)
+	}
+}

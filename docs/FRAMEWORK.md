@@ -101,6 +101,12 @@ until `purge`.
     rep, _ := (&ls.Engine{Old: &ls.Unlocker{Keys: all}}).LayerInfo("secret.lsw")
     res = (&ls.Engine{Old: &ls.Unlocker{Keys: privs}}).RemoveLayer("secret.lsw", false)
 
+    // a whole recipe: keys, then lock plaintext or swap an old lock in place
+    s, _ := ls.GetSuite("layered")                     // or ls.LoadSuite("my-bank.json")
+    s.GenerateKeys("keys", "")
+    sk, _ := s.LoadKeys("keys", "", true)
+    s.ApplyTree("/data", &ls.Unlocker{Keys: oldKeys}, sk, false, nil, nil)
+
     // presets and watching
     pol, _ := ls.PolicyPreset("pqc-strict")
     ls.Watch(ctx, "/data", pol, nil, 5*time.Minute, func(ev ls.WatchEvent) { /* ev.New, ev.Resolved */ })

@@ -71,6 +71,8 @@ Versioning follows [semver](https://semver.org/). See [CHANGELOG.md](docs/CHANGE
 
 New in v3.0 (Kaevex Edition):
 
+- **Suites**: `suite list|keygen|lock|apply` apply a whole protection recipe (locks, ciphers, layers) from one JSON file. Six built in, write your own. See [SUITES.md](docs/SUITES.md).
+- **More post-quantum locks**: `x25519-mlkem1024` and `p384-mlkem1024` (ML-KEM-1024, NIST category 5) next to the original `x25519-mlkem768`, all from the Go standard library.
 - **Layers**: `layer add` wraps locked files in another outer layer (new key, new cipher, new recipients), `layer remove` peels it off, `layer info` lists them. `migrate --data-alg` swaps the cipher itself. Move a file between protection levels without losing the data.
 - **Whole directories**: `encrypt --in DIR --out DIR` and `decrypt --in DIR --out DIR` lock or open a tree (`NAME.lsw`), with optional `--verify-key`.
 - **Built-in policies**: `--preset pqc-strict|pqc-transition|escrow|find-plaintext` for `audit`, plus `policy list|show|init`.

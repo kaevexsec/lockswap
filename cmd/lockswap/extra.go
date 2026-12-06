@@ -18,14 +18,14 @@ import (
 )
 
 var allCommands = []string{"keygen", "key", "encrypt", "decrypt", "inspect", "verify", "lock", "scan", "report", "audit",
-	"migrate", "convert", "run", "plan", "layer", "policy", "manifest", "watch", "selftest", "doctor", "bench", "completion",
+	"migrate", "convert", "run", "plan", "layer", "suite", "policy", "manifest", "watch", "selftest", "doctor", "bench", "completion",
 	"about", "list", "version", "help"}
 
 var allFlags = []string{"--in", "--out", "--to", "--key", "--old-key", "--verify-key", "--src", "--stage", "--state",
 	"--phase", "--policy", "--preset", "--plan", "--file", "--format", "--data-alg", "--from-format", "--legacy-key-hex",
 	"--legacy-iter", "--include", "--exclude", "--log", "--json", "--dry-run", "--in-place", "--keep-old", "--dual",
 	"--confirm-purge", "--protect", "--bits", "--type", "--shares", "--threshold", "--share", "--pem", "--id",
-	"--interval", "--size"}
+	"--interval", "--size", "--suite", "--prefix"}
 
 // runExtra handles the commands that are not part of the original switch.
 // It returns false if cmd is not one of them.
@@ -33,6 +33,8 @@ func runExtra(cmd, sub string, o *opts) bool {
 	switch cmd {
 	case "layer":
 		runLayer(sub, o)
+	case "suite":
+		runSuite(sub, o)
 	case "policy":
 		runPolicy(sub, o)
 	case "manifest":
@@ -311,11 +313,13 @@ func runCompletion(shell string) {
     lock)       [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "add remove" -- "$cur") ); return; } ;;
     plan)       [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "init validate show status run" -- "$cur") ); return; } ;;
     layer)      [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "add remove info" -- "$cur") ); return; } ;;
+    suite)      [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "list show validate keygen lock apply" -- "$cur") ); return; } ;;
     policy)     [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "list show init" -- "$cur") ); return; } ;;
     manifest)   [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "create verify" -- "$cur") ); return; } ;;
     completion) [ "$COMP_CWORD" -eq 2 ] && { COMPREPLY=( $(compgen -W "bash zsh fish powershell" -- "$cur") ); return; } ;;
   esac
   case "${COMP_WORDS[COMP_CWORD-1]}" in
+    --suite)  COMPREPLY=( $(compgen -W "` + strings.Join(ls.SuiteNames(), " ") + `" -- "$cur") ); return ;;
     --preset) COMPREPLY=( $(compgen -W "` + strings.Join(ls.PolicyPresets(), " ") + `" -- "$cur") ); return ;;
     --phase)  COMPREPLY=( $(compgen -W "stage cutover purge rollback status audit" -- "$cur") ); return ;;
     --format) COMPREPLY=( $(compgen -W "json csv md html sarif" -- "$cur") ); return ;;
@@ -423,4 +427,87 @@ func runLayer(sub string, o *opts) {
 	printJSON(rs)
 	summarize(rs)
 	exitOnFailed(rs)
+}
+
+func runSuite(sub string, o *opts) {
+	if sub == "list" {
+		for _, n := range ls.SuiteNames() {
+			s, _ := ls.GetSuite(n)
+			var layers []string
+			for _, l := range s.Layers {
+				layers = append(layers, strings.Join(l.Locks, "+")+"/"+l.DataAlg)
+			}
+			fmt.Printf("%-10s %s\n           layers (inner first): %s\n", n, s.Description, strings.Join(layers, "  >  "))
+		}
+		return
+	}
+	if o.suite == "" {
+		usageErr("suite %s needs --suite NAME|FILE", sub)
+	}
+	s, err := ls.GetSuite(o.suite)
+	if err != nil {
+		die("%v", err)
+	}
+	if err := s.Validate(); err != nil {
+		die("%v", err)
+	}
+	sec := secrets()
+	switch sub {
+	case "show":
+		printJSON(s)
+	case "validate":
+		fmt.Printf("suite %q is valid: %d layer(s)\n", s.Name, len(s.Layers))
+	case "keygen":
+		if o.prefix == "" {
+			usageErr("suite keygen needs --prefix P")
+		}
+		pass := ""
+		if o.protect {
+			if sec.KeyPass == "" {
+				die("--protect needs LOCKSWAP_KEY_PASSPHRASE in the environment")
+			}
+			pass = sec.KeyPass
+		}
+		files, err := s.GenerateKeys(o.prefix, pass)
+		for _, f := range files {
+			fmt.Println("wrote", f)
+		}
+		if err != nil {
+			die("%v", err)
+		}
+		fmt.Println("Keep every *.key.json file secret, and keep the keys of different layers in different places.")
+	case "lock":
+		if o.in == "" || o.out == "" || o.prefix == "" {
+			usageErr("suite lock needs --prefix P --in DIR --out DIR")
+		}
+		sk, err := s.LoadKeys(o.prefix, sec.KeyPass, true)
+		if err != nil {
+			die("%v", err)
+		}
+		rs, err := s.LockTree(o.in, o.out, sk, o.dry, o.filter(), o.onResult())
+		if err != nil {
+			die("%v", err)
+		}
+		printJSON(rs)
+		summarize(rs)
+		exitOnFailed(rs)
+	case "apply":
+		if o.src == "" || o.prefix == "" || (len(o.keys) == 0 && sec.Old == "") {
+			usageErr("suite apply needs --prefix P --src DIR and the old key(s): --key OLD (or LOCKSWAP_PASSPHRASE)")
+		}
+		sk, err := s.LoadKeys(o.prefix, sec.KeyPass, true)
+		if err != nil {
+			die("%v", err)
+		}
+		old := &ls.Unlocker{Keys: loadKeys(o.keys), Pass: sec.Old}
+		rs, err := s.ApplyTree(o.src, old, sk, o.dry, o.filter(), o.onResult())
+		if err != nil {
+			die("%v", err)
+		}
+		printJSON(rs)
+		summarize(rs)
+		exitOnFailed(rs)
+	default:
+		usageErr("suite needs list, show, validate, keygen, lock or apply")
+	}
 }

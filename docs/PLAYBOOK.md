@@ -2,6 +2,7 @@
 
 Copyright (c) 2026 Kaevex. Always rehearse on a copy of the data first.
 
+0. **Fastest path:** `lockswap suite keygen --suite layered --prefix keys --protect` then `lockswap suite apply --suite layered --prefix keys --src /data --key old.key.json` does steps 3 to 7 for you (see SUITES.md). Rehearse on a copy.
 1. **Check the install**: `lockswap selftest` and `lockswap doctor --src /data`.
 2. **Inventory**: `lockswap report --src /data --format html --out before.html`.
 3. **New keys**: `lockswap keygen --type x25519-mlkem768 --out new --protect` (set `LOCKSWAP_KEY_PASSPHRASE`). Compare `key fingerprint` with the other party out of band.

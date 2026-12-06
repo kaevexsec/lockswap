@@ -56,6 +56,10 @@ FLEET
            run --file F --phase stage|cutover|purge|rollback|status|audit [--confirm-purge]
 KAEVEX TOOLKIT
   encrypt/decrypt also accept a DIRECTORY for --in: every file becomes NAME.lsw under --out (add --verify-key to double-check)
+  suite    list | show | validate --suite NAME|FILE             built-in suites (balanced, high, cnsa2, layered, paranoid, recovery) or your own JSON
+  suite    keygen --suite S --prefix P [--protect]             one key pair per lock of the suite
+  suite    lock --suite S --prefix P --in DIR --out DIR        lock plaintext with the suite (all layers, verified)
+  suite    apply --suite S --prefix P --src DIR --key OLD...   swap the old lock for the suite in place (e.g. RSA -> layered post-quantum)
   layer    add --src F|DIR --to NEWPUB --verify-key NEWPRIV [--data-alg ALG]   wrap locked files in an extra outer layer (new key, new cipher)
   layer    remove --src F|DIR --key OUTERPRIV                  peel the outer layer off again (refuses if it is the only layer)
   layer    info --src F|DIR [--key PRIV ...]                   list the layers, opening as many as the keys allow
@@ -93,7 +97,7 @@ type opts struct {
 	legacyIter, bits, shares, threshold                                             int
 	dual, confirmPurge, dry, inPlace, keepOld, jsonOut, protect                     bool
 	to, keys, verifyKeys, include, exclude, ids, shareList                          multi
-	preset, interval                                                                string
+	preset, interval, suite, prefix                                                 string
 	megabytes                                                                       int
 }
 
@@ -134,6 +138,8 @@ func (o *opts) register(fs *flag.FlagSet) {
 	fs.Var(&o.exclude, "exclude", "")
 	fs.Var(&o.ids, "id", "")
 	fs.StringVar(&o.preset, "preset", "", "")
+	fs.StringVar(&o.suite, "suite", "", "")
+	fs.StringVar(&o.prefix, "prefix", "", "")
 	fs.StringVar(&o.interval, "interval", "30s", "")
 	fs.IntVar(&o.megabytes, "size", 64, "")
 }
@@ -215,7 +221,7 @@ func main() {
 	}
 	// two-word commands: key X, lock X, plan X
 	sub := ""
-	if (cmd == "key" || cmd == "lock" || cmd == "plan" || cmd == "policy" || cmd == "manifest" || cmd == "completion" || cmd == "layer") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	if (cmd == "key" || cmd == "lock" || cmd == "plan" || cmd == "policy" || cmd == "manifest" || cmd == "completion" || cmd == "layer" || cmd == "suite") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub, args = args[0], args[1:]
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)

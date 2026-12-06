@@ -23,6 +23,14 @@ Copyright (c) 2026 Kaevex. Run `lockswap help` for the live list. Exit codes: 0 
 | `layer remove --src F\|DIR --key OUTERPRIV` | Peel the outer layer off. Refuses if it is the only layer (use `decrypt`). |
 | `layer info --src F\|DIR [--key PRIV ...]` | List the layers, opening as many as the keys allow. |
 
+## Suites
+| Command | Purpose |
+|---|---|
+| `suite list\|show\|validate --suite NAME\|FILE` | Built-in or custom recipes. |
+| `suite keygen --suite S --prefix P [--protect]` | One key pair per lock. Never overwrites. |
+| `suite lock --suite S --prefix P --in DIR --out DIR` | Lock plaintext with every layer of the suite, each layer verified. |
+| `suite apply --suite S --prefix P --src DIR --key OLD...` | Swap the old lock for the suite in place, then add the outer layers. |
+
 ## Fleet
 | Command | Purpose |
 |---|---|

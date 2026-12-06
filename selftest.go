@@ -229,6 +229,25 @@ func SelfTest() []SelfTestResult {
 		}
 		return nil
 	})
+	step("every registered lock scheme wraps and unwraps a key", func() error {
+		for _, typ := range Locks() {
+			k, err := GenerateKey(typ, 0)
+			if err != nil {
+				return fmt.Errorf("%s: %w", typ, err)
+			}
+			dek := make([]byte, 32)
+			fillRandom(dek)
+			r, err := wrapDEK(k.PublicOnly(), dek)
+			if err != nil {
+				return fmt.Errorf("%s wrap: %w", typ, err)
+			}
+			got, err := unwrapDEK(r, k)
+			if err != nil || !bytes.Equal(got, dek) {
+				return fmt.Errorf("%s: unwrap did not return the same key (%v)", typ, err)
+			}
+		}
+		return nil
+	})
 	step("passphrase-protected key round trip", func() error {
 		if newK == nil {
 			return skip

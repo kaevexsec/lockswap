@@ -245,3 +245,132 @@ func TestLayers(t *testing.T) {
 		t.Fatalf("file damaged by the layer round trip: %v", err)
 	}
 }
+
+func TestEveryLockSchemeRoundTrips(t *testing.T) {
+	for _, typ := range Locks() {
+		k, err := GenerateKey(typ, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", typ, err)
+		}
+		other, _ := GenerateKey(typ, 0)
+		plain := bytes.Repeat([]byte(typ), 5000)
+		var enc, dec bytes.Buffer
+		if err := (&Engine{Target: &Target{Pubs: []*KeyFile{k.PublicOnly()}}}).Encrypt(&enc, bytes.NewReader(plain)); err != nil {
+			t.Fatalf("%s encrypt: %v", typ, err)
+		}
+		raw := enc.Bytes()
+		if err := (&Engine{Old: &Unlocker{Keys: []*KeyFile{other}}}).Decrypt(&bytes.Buffer{}, bytes.NewReader(raw)); err == nil {
+			t.Fatalf("%s: a different key opened the file", typ)
+		}
+		if err := (&Engine{Old: &Unlocker{Keys: []*KeyFile{k}}}).Decrypt(&dec, bytes.NewReader(raw)); err != nil || !bytes.Equal(dec.Bytes(), plain) {
+			t.Fatalf("%s decrypt: %v", typ, err)
+		}
+		safe, known := LockQuantumSafe(typ)
+		switch typ {
+		case TypeHybrid, TypeHybrid1024, TypeP384Hybrid:
+			if !known || !safe {
+				t.Fatalf("%s must be flagged quantum-safe", typ)
+			}
+		case TypeRSA:
+			if !known || safe {
+				t.Fatalf("%s must be flagged quantum-vulnerable", typ)
+			}
+		}
+	}
+	for _, want := range []string{TypeHybrid1024, TypeP384Hybrid} {
+		if _, ok := getLock(want); !ok {
+			t.Fatalf("lock %s is not registered", want)
+		}
+	}
+}
+
+func TestSuitesLockAndApply(t *testing.T) {
+	for _, name := range SuiteNames() {
+		s, err := GetSuite(name)
+		if err != nil || s.Validate() != nil {
+			t.Fatalf("built-in suite %s invalid: %v", name, err)
+		}
+	}
+	s, _ := GetSuite("layered")
+	prefix := filepath.Join(t.TempDir(), "keys")
+	if _, err := s.GenerateKeys(prefix, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GenerateKeys(prefix, ""); err == nil {
+		t.Fatal("GenerateKeys overwrote existing keys")
+	}
+	sk, err := s.LoadKeys(prefix, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1) plaintext -> suite
+	src, out := t.TempDir(), t.TempDir()
+	body := strings.Repeat("kaevex", 30000)
+	os.WriteFile(filepath.Join(src, "a.txt"), []byte(body), 0o644)
+	rs, err := s.LockTree(src, out, sk, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rs {
+		if strings.HasPrefix(r.Status, "failed") || strings.HasPrefix(r.Status, "refused") {
+			t.Fatalf("%s: %s %s", r.Path, r.Status, r.Detail)
+		}
+	}
+	locked := filepath.Join(out, "a.txt"+TreeExt)
+	all := &Unlocker{}
+	for _, layer := range sk.Privs {
+		all.Keys = append(all.Keys, layer...)
+	}
+	rep, err := (&Engine{Old: all}).LayerInfo(locked)
+	if err != nil || len(rep.Layers) != 2 || rep.Layers[0].DataCipher != DataAES192 || rep.Layers[1].DataCipher != DataAES256 {
+		t.Fatalf("layers: %+v %v", rep, err)
+	}
+	// the inner key alone must not open it, peeling in order must
+	if _, err := (&Engine{Old: &Unlocker{Keys: sk.Privs[0]}}).VerifyFile(locked); err == nil {
+		t.Fatal("inner key opened a two-layer file")
+	}
+	if r := (&Engine{Old: &Unlocker{Keys: sk.Privs[1]}}).RemoveLayer(locked, false); r.Status != "layer-removed" {
+		t.Fatalf("peel: %s %s", r.Status, r.Detail)
+	}
+	var dec bytes.Buffer
+	raw, _ := os.ReadFile(locked)
+	if err := (&Engine{Old: &Unlocker{Keys: sk.Privs[0]}}).Decrypt(&dec, bytes.NewReader(raw)); err != nil || dec.String() != body {
+		t.Fatalf("final decrypt: %v", err)
+	}
+
+	// 2) RSA-locked tree -> suite (the lock swap)
+	rsaK, _ := GenerateKey(TypeRSA, 2048)
+	tree := t.TempDir()
+	var eb bytes.Buffer
+	(&Engine{Target: &Target{Pubs: []*KeyFile{rsaK.PublicOnly()}}}).Encrypt(&eb, strings.NewReader(body))
+	os.WriteFile(filepath.Join(tree, "old.lsw"), eb.Bytes(), 0o600)
+	rs, err = s.ApplyTree(tree, &Unlocker{Keys: []*KeyFile{rsaK}}, sk, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rs {
+		if strings.HasPrefix(r.Status, "failed") || strings.HasPrefix(r.Status, "refused") {
+			t.Fatalf("apply %s: %s %s", r.Path, r.Status, r.Detail)
+		}
+	}
+	rep, err = (&Engine{Old: all}).LayerInfo(filepath.Join(tree, "old.lsw"))
+	if err != nil || len(rep.Layers) != 2 {
+		t.Fatalf("apply layers: %+v %v", rep, err)
+	}
+	if _, err := (&Engine{Old: &Unlocker{Keys: []*KeyFile{rsaK}}}).VerifyFile(filepath.Join(tree, "old.lsw")); err == nil {
+		t.Fatal("the old RSA key still opens a migrated file")
+	}
+}
+
+func TestSuiteFileValidation(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.json")
+	os.WriteFile(p, []byte(`{"name":"x","layers":[{"locks":["nope"],"data_alg":"aes-256-gcm"}]}`), 0o644)
+	if _, err := LoadSuite(p); err == nil {
+		t.Fatal("unknown lock accepted")
+	}
+	os.WriteFile(p, []byte(`{"name":"x","layers":[{"locks":["x25519-mlkem768"],"data_alg":"rot13"}]}`), 0o644)
+	if _, err := LoadSuite(p); err == nil {
+		t.Fatal("unknown cipher accepted")
+	}
+}
