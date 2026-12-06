@@ -12,8 +12,9 @@ keys use a KMS or HSM.
 
 | Version | Supported |
 |---|---|
-| 2.x | Yes (security fixes) |
-| 1.x | No. Migrate to 2.x |
+| 3.x | Yes |
+| 2.x | Security fixes only |
+| 1.x | No. Migrate to 3.x |
 
 ## Reporting a vulnerability
 
@@ -31,7 +32,7 @@ reporters are credited unless they prefer not to be.
 Every release carries `SHA256SUMS` and a GitHub build provenance attestation:
 
     sha256sum -c SHA256SUMS --ignore-missing
-    gh attestation verify lockswap_v2.2.0_linux_amd64.tar.gz --repo kaevexsec/lockswap
+    gh attestation verify lockswap_v3.0.0_linux_amd64.tar.gz --repo kaevexsec/lockswap
 
 ## Scope
 
