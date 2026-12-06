@@ -6,12 +6,12 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/kaevexsec/lockswap/releases/download/v3.0.0/lockswap_v3.0.0_windows_amd64.zip",
-            "hash": "REPLACE_AFTER_FIRST_RELEASE",
+            "hash": "adbf7e521dfe6d835937dad5eeef8e1bce5c6db9e21045078b3471ac934d5282",
             "extract_dir": "lockswap_v3.0.0_windows_amd64"
         },
         "arm64": {
             "url": "https://github.com/kaevexsec/lockswap/releases/download/v3.0.0/lockswap_v3.0.0_windows_arm64.zip",
-            "hash": "REPLACE_AFTER_FIRST_RELEASE",
+            "hash": "00b6400f50b6dfceace91c5ad0a19615dae69e153ddc5374b28e115edd793238",
             "extract_dir": "lockswap_v3.0.0_windows_arm64"
         }
     },
