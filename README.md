@@ -41,7 +41,7 @@ Windows (PowerShell):
 
 Scoop: `scoop bucket add lockswap https://github.com/kaevexsec/lockswap` then `scoop install lockswap`
 
-Or download a binary for Linux, macOS, Windows or FreeBSD (amd64 and arm64) from the
+Or download a binary for Linux, macOS and Windows (amd64 and arm64) or FreeBSD (amd64) from the
 [Releases page](https://github.com/kaevexsec/lockswap/releases). Releases are signed with
 keyless cosign and carry a build attestation. The binaries are not signed with an Apple or Windows
 certificate, so a browser download may trigger a Gatekeeper or SmartScreen warning.
