@@ -226,6 +226,11 @@ func (e *Engine) ChangeLocks(path string, remove []string, dryRun bool) Result {
 	if err != nil {
 		return fail("failed", err)
 	}
+	// The source handle must be released before the file is replaced: Windows
+	// refuses to rename over a file this process still has open.
+	if err := f.Close(); err != nil {
+		return fail("failed", err)
+	}
 	os.Chmod(tmp.Name(), st.Mode().Perm())
 	// verify the new file still opens to the same data before replacing
 	nu := e.Verify
