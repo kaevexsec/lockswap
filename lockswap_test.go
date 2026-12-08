@@ -108,6 +108,7 @@ func TestRewrapKeepsDataAndOldKeyFails(t *testing.T) {
 		t.Fatal("file unchanged")
 	}
 	f, _ := os.Open(p)
+	defer f.Close()
 	h, _ := readHeader(f)
 	if _, err := (&Unlocker{Keys: []*KeyFile{old}}).unlock(h.Recips); err == nil {
 		t.Fatal("old key still opens file")
@@ -133,6 +134,7 @@ func TestTamperAndTruncate(t *testing.T) {
 	if err := decryptStream(&bytes.Buffer{}, fo, dek, h.Params, h.ParamsRaw); err == nil {
 		t.Fatal("truncation not detected")
 	}
+	fo.Close()
 	b[len(b)-5] ^= 1
 	os.WriteFile(p, b, 0o600)
 	fo, _ = os.Open(p)
@@ -140,6 +142,7 @@ func TestTamperAndTruncate(t *testing.T) {
 	if err := decryptStream(&bytes.Buffer{}, fo, dek, h.Params, h.ParamsRaw); err == nil {
 		t.Fatal("tamper not detected")
 	}
+	fo.Close()
 }
 
 func TestPassphraseLegacy(t *testing.T) {
