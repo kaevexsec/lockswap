@@ -172,6 +172,13 @@ func migrateFile(src, dst string, o *Options) Result {
 			return res
 		}
 	}
+	// The source handle must be released before the file is replaced: Windows
+	// refuses to rename over a file this process still has open.
+	if err := f.Close(); err != nil {
+		tmp.Close()
+		res.Status, res.Detail = "failed", err.Error()
+		return res
+	}
 	_ = tmp.Sync()
 	if err := tmp.Close(); err != nil {
 		res.Status, res.Detail = "failed", err.Error()
